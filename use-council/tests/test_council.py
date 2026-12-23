@@ -9,14 +9,12 @@ sys.path.insert(0, str(SKILL / "scripts"))
 from council import check, roster
 
 
-def replies(kimi=False, host="t3"):
+def replies(kimi=False):
     result = {}
-    for seat, target in roster(kimi, host).items():
+    for seat, target in roster(kimi).items():
         result[seat] = dict(threadId="t" + seat, runId="r" + seat, status="completed",
                             providerInstanceId=target["providerInstanceId"],
                             model=target["model"], executedModel=target["model"], final=True)
-        if target["providerInstanceId"] == "native":
-            result[seat].update(target["options"])
     return result
 
 
@@ -32,45 +30,54 @@ class CouncilTests(unittest.TestCase):
             ("D", "pi", "magpie/kimi/k3.1-pro", {"thinking": "max"}),
         ])
 
-    def test_external_changes_only_c(self):
-        expected = roster(True)
-        expected["C"] = {"providerInstanceId": "native", "model": "minimax-cn/MiniMax-M4",
-                         "options": {"reasoning_effort": "max"}}
-        self.assertEqual(roster(True, "external"), expected)
-        for host in ("external", "native"):
-            self.assertEqual(roster(False, host)["C"], expected["C"])
-            self.assertNotIn("D", roster(False, host))
-            first = replies(host=host)
-            first["B"] = {"status": "unavailable"}
-            del first["C"]["executedModel"]
-            result = check({"first": first}, host=host)
-            self.assertEqual(result["action"], "synthesize")
-            self.assertEqual(result["first"]["requestOnly"], ["C"])
-            first["C"]["reasoning_effort"] = "xhigh"
-            result = check({"first": first}, host=host)
-            self.assertEqual(result["first"]["excluded"]["C"], "effort_mismatch")
-            self.assertEqual(result["action"], "stop")
+    def test_gemini_execution_id(self):
+        first = replies()
+        first["C"]["executedModel"] = "gemini-4-neon-xhigh"
+        result = check({"first": first})
+        self.assertEqual(result["first"]["accepted"], list("ABC"))
+        self.assertEqual(result["first"]["requestOnly"], [])
+        for model in ("gemini-4-neon-high", "gemini-4-neon-xhigh-other"):
+            first["C"]["executedModel"] = model
+            result = check({"first": first})
+            self.assertEqual(result["first"]["excluded"], {"C": "execution_mismatch"})
 
-    def test_no_cross_host_substitution_even_on_follow_up(self):
-        for host, other in (("t3", "external"), ("external", "t3")):
-            first = replies(host=host)
-            follow = {"C": dict(replies(host=other)["C"], runId="second")}
-            result = check(dict(first=first, material=True, ask=["C"], followUp=follow), host=host)
-            self.assertEqual(result["followUp"]["excluded"], {"C": "route_mismatch"})
-            first["C"] = {"status": "failed"}
-            self.assertEqual(check({"first": first}, host=host)["first"]["accepted"], ["A", "B"])
+    def test_no_substitution_in_either_round(self):
+        first = replies()
+        other = dict(first["C"], runId="second", providerInstanceId="native",
+                     model="minimax-cn/MiniMax-M4", executedModel="minimax-cn/MiniMax-M4")
+        result = check(dict(first=first, material=True, ask=["C"], followUp={"C": other}))
+        self.assertEqual(result["followUp"]["excluded"], {"C": "route_mismatch"})
+        first["C"] = other
+        self.assertEqual(check({"first": first})["first"]["excluded"], {"C": "route_mismatch"})
 
-    def test_native_plan_and_check_cli(self):
+    def test_missing_gemini_and_unavailable_environment(self):
+        first = replies()
+        first["C"] = {"status": "unavailable"}
+        result = check({"first": first})
+        self.assertEqual(result["first"]["accepted"], ["A", "B"])
+        self.assertEqual(result["action"], "synthesize")
+        unavailable = {seat: {"status": "unavailable"} for seat in first}
+        self.assertEqual(check({"first": unavailable})["action"], "stop")
+
+    def test_plan_and_check_cli(self):
         cmd = [sys.executable, "-B", "scripts/council.py"]
-        flags = ["--host", "native", "--kimi"]
-        plan = json.loads(subprocess.check_output(cmd + ["plan"] + flags, cwd=SKILL))
-        self.assertEqual([t["model"] for t in plan.values()],
-                         ["gpt-6.3-astra", "claude-opus-5-6", "minimax-cn/MiniMax-M4", "kimi/k3.1-pro"])
-        self.assertEqual(plan["B"]["options"], {"reasoning_effort": "high"})
-        data = {"first": replies(True, "native")}
-        result = json.loads(subprocess.check_output(cmd + ["check"] + flags, cwd=SKILL,
-                                                    input=json.dumps(data), text=True))
-        self.assertEqual(result["first"]["accepted"], list("ABCD"))
+        for kimi in (False, True):
+            flags = ["--kimi"] if kimi else []
+            plan = json.loads(subprocess.check_output(cmd + ["plan"] + flags, cwd=SKILL))
+            self.assertEqual(plan, roster(kimi))
+            data = {"first": replies(kimi)}
+            result = json.loads(subprocess.check_output(cmd + ["check"] + flags, cwd=SKILL,
+                                                        input=json.dumps(data), text=True))
+            self.assertEqual(result["first"]["accepted"], list(plan))
+
+    def test_host_switch_removed(self):
+        for action in ("plan", "check"):
+            for host in ("external", "native", "t3"):
+                cmd = [sys.executable, "-B", "scripts/council.py", action, "--host", host]
+                run = subprocess.run(cmd, cwd=SKILL, capture_output=True, text=True,
+                                     input=json.dumps({"first": replies()}))
+                self.assertEqual(run.returncode, 2)
+                self.assertIn("--host", run.stderr)
 
     def test_kimi_must_be_invited(self):
         data = {"first": replies(True)}

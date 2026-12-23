@@ -4,9 +4,7 @@ import json
 import sys
 
 
-def roster(kimi, host="t3"):
-    if host not in ("t3", "external", "native"):
-        raise ValueError("未知宿主")
+def roster(kimi):
     seats = {
         "A": ("magpie-codex", "codex/gpt-6.3-astra", "reasoningEffort", "xhigh"),
         "B": ("magpie", "claude-opus-5-6", "effort", "high"),
@@ -14,17 +12,20 @@ def roster(kimi, host="t3"):
     }
     if kimi:
         seats["D"] = ("pi", "magpie/kimi/k3.1-pro", "thinking", "max")
-    if host == "native":
-        seats["A"] = ("native", "gpt-6.3-astra", "reasoning_effort", "xhigh")
-        seats["B"] = ("native", "claude-opus-5-6", "reasoning_effort", "high")
-        if kimi:
-            seats["D"] = ("native", "kimi/k3.1-pro", "reasoning_effort", "max")
-    if host != "t3":
-        seats["C"] = ("native", "minimax-cn/MiniMax-M4", "reasoning_effort", "max")
     return {
         seat: {"providerInstanceId": provider, "model": model, "options": {key: value}}
         for seat, (provider, model, key, value) in seats.items()
     }
+
+
+def matches_execution(target, executed):
+    if executed in (None, "", target["model"]):
+        return True
+    # Antigravity includes the selected thought level in the execution ID.
+    return (target["providerInstanceId"] == "antigravity"
+            and target["model"] == "gemini-4-neon"
+            and target["options"].get("thought_level") == "xhigh"
+            and executed == "gemini-4-neon-xhigh")
 
 
 def inspect_round(targets, rows, previous=None):
@@ -53,10 +54,7 @@ def inspect_round(targets, rows, previous=None):
             excluded[seat] = "wrong_round"
         elif any(row.get(key) != target[key] for key in ("providerInstanceId", "model")):
             excluded[seat] = "route_mismatch"
-        elif (target["providerInstanceId"] == "native"
-              and row.get("reasoning_effort") != target["options"]["reasoning_effort"]):
-            excluded[seat] = "effort_mismatch"
-        elif row.get("executedModel") not in (None, "", target["model"]):
+        elif not matches_execution(target, row.get("executedModel")):
             excluded[seat] = "execution_mismatch"
         elif row.get("final") is not True:
             excluded[seat] = "no_verified_reply"
@@ -67,10 +65,10 @@ def inspect_round(targets, rows, previous=None):
     return {"accepted": accepted, "excluded": excluded, "requestOnly": unverified}
 
 
-def check(data, kimi=False, host="t3"):
+def check(data, kimi=False):
     if not isinstance(data, dict) or data.keys() - {"first", "material", "ask", "followUp"}:
         raise ValueError("仅支持首轮和一次追问")
-    targets = roster(kimi, host)
+    targets = roster(kimi)
     first = inspect_round(targets, data.get("first"))
     result = {"first": first}
     valid = first["accepted"]
@@ -98,15 +96,13 @@ def check(data, kimi=False, host="t3"):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("plan", "check"))
-    parser.add_argument("--host", choices=("t3", "external", "native"), default="t3",
-                        help="T3 宿主，非 T3 宿主有 T3 连接，或仅原生子代理")
     parser.add_argument("--kimi", action="store_true", help="本次用户明确邀请 Kimi")
     args = parser.parse_args()
     try:
         if args.action == "plan":
-            result = roster(args.kimi, args.host)
+            result = roster(args.kimi)
         else:
-            result = check(json.load(sys.stdin), args.kimi, args.host)
+            result = check(json.load(sys.stdin), args.kimi)
     except (ValueError, TypeError) as exc:
         parser.error(str(exc))
     print(json.dumps(result, ensure_ascii=False))
