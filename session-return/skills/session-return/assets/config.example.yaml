@@ -1,4 +1,0 @@
-# SESSION_RETURN_HOME 或 --root 可覆盖默认路径。此文件只用于说明。
-global_root: ~/Session-Return
-project_directory: .sessions
-privacy: private
