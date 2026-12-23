@@ -1,0 +1,26 @@
+{
+  "title": "本地配置试验",
+  "summary": "测试后已回退，保留兼容性结论。",
+  "body": "## 返回值\n\n回退已验证，兼容性结论仅适用于本次环境。\n\n## 复盘\n\n下次应先验证版本。",
+  "source": {
+    "agent": "example",
+    "instance": "personal",
+    "session_id": "case-01",
+    "completeness": "full"
+  },
+  "status": "failed",
+  "value": 4,
+  "value_reason": "保留复现条件可以避免重复尝试。",
+  "disposition": "archive",
+  "disposition_reason": "本次试验已结束，仍需保留证据。",
+  "outputs": [
+    "conclusion",
+    "experience"
+  ],
+  "content_potential": "medium",
+  "candidates": [
+    "knowledge",
+    "content"
+  ],
+  "sanitized": true
+}

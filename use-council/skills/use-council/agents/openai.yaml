@@ -1,0 +1,5 @@
+interface:
+  display_name: "use-council"
+  short_description: "召集不同模型独立评估方案，只在重大分歧时追问并给出决策建议"
+policy:
+  allow_implicit_invocation: false
