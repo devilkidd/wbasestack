@@ -1,0 +1,5 @@
+interface:
+  display_name: "setup-project-housekeeping"
+  short_description: "按项目引导配置工作成果与产物管理规则，检查重复条款并预览待确认的变更"
+policy:
+  allow_implicit_invocation: false

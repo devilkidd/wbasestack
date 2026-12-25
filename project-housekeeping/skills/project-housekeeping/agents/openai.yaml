@@ -1,0 +1,5 @@
+interface:
+  display_name: "project-housekeeping"
+  short_description: "整理会话成果、维护项目资料和归档交付物，核实后按确认范围清理冗余文件"
+policy:
+  allow_implicit_invocation: false
